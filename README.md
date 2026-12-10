@@ -2,7 +2,7 @@
 
 [![Built with QVAC](https://raw.githubusercontent.com/tetherto/qvac/refs/heads/main/docs/branding/qvac-badge-green-light.svg)](https://github.com/tetherto/qvac)
 
-Hands-on measurements of Tether's [QVAC SDK](https://github.com/tetherto/qvac) (`@qvac/sdk` 0.21 to 0.23) on four home machines, from a Pentium NUC without AVX to a desktop with an RTX 3060. October–November 2026.
+Hands-on measurements of Tether's [QVAC SDK](https://github.com/tetherto/qvac) (`@qvac/sdk` 0.21 to 0.26) on four home machines, from a Pentium NUC without AVX to a desktop with an RTX 3060. October–December 2026.
 
 This is a personal lab, not affiliated with Tether. Each figure comes from a few runs of three prompts: good for orders of magnitude, not a rigorous benchmark. The full log, with every run and the reasoning behind it, is in [`MEASUREMENTS.md`](MEASUREMENTS.md). Issues met while setting up the SDK, with suggestions, are in [`SDK-FEEDBACK.md`](SDK-FEEDBACK.md).
 
@@ -58,6 +58,8 @@ The bandwidth rule below predicts ~145 tok/s for the 3060 (360 GB/s ÷ 2.5 GB); 
 RPC was slower than running locally, even with omen01 calling its own RPC server, so the cost is in the RPC path, not the network. RPC is for pooling memory across machines, not for speed.
 
 **A small decision model can route requests, if its confidence is calibrated.** SDK 0.22 added Laya, a model that answers typed questions instead of writing text. Used as a router for a home assistant (action, search, document or chat), Laya typed decisions 421M got 34 of 40 requests right at ~240 ms on CPU. With a 0.45 confidence threshold it routed half the requests immediately with no errors and handed the rest to an LLM. A first run on 12 requests had pointed to the opposite conclusion.
+
+**A ternary 27B model fits on a 12 GB card, but a 4B was enough for the job.** Ternary Bonsai 2.5 27B (`Q2_0`, 7.7 GB) as the writer of HealthFile's answers, on 40 questions about a fictional family's records: 40/40 right, 6.3 s per answer, 8.6 GB of VRAM at peak, about 28 tok/s. Qwen3.5-4B Q4_K_M on the same questions, same day: 40/40 right, 1.8 s. Details in section 13 of `MEASUREMENTS.md`.
 
 **No safety check before loading.** A 27B model (17.6 GB) loaded on a 32 GB laptop with other apps open and froze the machine. `assessModelFit` exists in the SDK but is not part of the default flow.
 

@@ -350,3 +350,25 @@ Upgraded in place from SDK 0.23 / CLI 0.18 (`npm install @qvac/sdk@0.24.0`, `npm
 - Load times after the fix, one restart: 35B 18 s, Qwen3-4B 7 s (registry, cached), Qwen3.5-4B 5 s, EmbeddingGemma 1 s, Whisper ×3 about 1 s, Supertonic ×3 about 1 s each, BotPsy 2 s; port open 36 s after start. VRAM 10.4 GB as before.
 - New in CLI 0.19 (from the package, no release notes yet): `--enable-admin` with `GET /qvac/v1/runtime/state`, suspend/resume and a list of the models actually loaded (with the SDK's `getLoadedModelInfo()`); tool-call events in streaming; a disk KV cache for `/v1/responses` (24 h TTL, 4 GiB); `qvac bundle sdk --target react-native` writes Bare Kit and the native addons into `android/` and `ios/`.
 - **BotPsy routing, Italian, on 0.24** (same script, cases and sampling as section 11): thinking 36/40 (action 10, search 10, document 8, chat 8), median 1,057 ms; no thinking 23/40, median 493 ms. Section 11 on 0.23: 34/40 and 25/40. Within single-run noise; the same two documents go to web search, and "Spegni" still comes back as `action: "on"`. The first warm-up request took 11 s (KV cache / graph build), against about 1 s before.
+
+## 13. Ternary Bonsai 2.5 27B as HealthFile's answer writer (10 December 2026)
+
+[Ternary Bonsai 2.5 27B](https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF) (PrismML, ternary weights, `Q2_0`, 7.67 GB) in place of Qwen3.5-4B Q4_K_M (2.7 GB) as the model that writes the answers of [HealthFile](https://github.com/cloudeeo/healthfile)'s Ask: the 40 questions of `corpus/questions.json` on the demo archive (a fictional family), checked by `scripts/measure-ask.mjs` for the cited document, the expected numbers and words, "not found" when the archive does not hold the answer, and the fixed doctor answer for advice. Same day, same stack: CLI 0.22 / SDK 0.26 (`@qvac/llm-llamacpp` 0.77), RTX 3060, `qvac serve` on loopback; both models `ctxSize` 16384, `reasoningBudget` 0, temperature 0, `max_tokens` 600, JSON output. The embedder (EmbeddingGemma, CPU) and the retrieval are the same in both runs; only the writer changes.
+
+The file is the one the SDK registry lists as `TERNARY_BONSAI_2_5_27B_MULTIMODAL_Q2_0` (same sha256, `84496171…b3b9fa`), downloaded from Hugging Face and loaded with an explicit `src` entry, without the vision projector. Bonsai and Qwen3.5-4B do not fit on the 12 GB card together with the other preloaded models, so Bonsai ran in a window with a temporary config: only Bonsai on the GPU and EmbeddingGemma on the CPU.
+
+| Writer | Right | Mean, first pass | Mean, second pass | fact | trend | list | absent |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen3.5-4B Q4_K_M | 40/40 | 2.5 s | **1.8 s** | 1.9 s | 2.2 s | 2.4 s | 1.8 s |
+| Ternary Bonsai 2.5 27B Q2_0 | 40/40 | 6.6 s | **6.3 s** | 6.8 s | 7.3 s | 8.5 s | 6.2 s |
+
+Per-kind times are from the second pass. Advice questions (4 of 40) get a fixed answer without the model (0.0 s) and are counted in the overall mean.
+
+- Both got every question right, in both passes: Bonsai 27B is not more accurate than the 4B on this set, because the 4B already scores 40/40. A harder question set is needed to see a difference in quality.
+- Bonsai is about 3.5 times slower per answer (6.3 s against 1.8 s at steady state).
+- First request after a start: 26.5 s for Qwen3.5-4B, 17.7 s for Bonsai; both runs' second questions were back at the usual time.
+- Bonsai on the 3060: loaded in 9 s; 8,227 MiB of VRAM for the QVAC worker after loading, 8,622 MiB peak for the whole card during the 40 questions; about 28 tok/s on a short answer (101 tokens in 3.6 s including a 26-token prompt, three identical runs). A 27B model fits on a 12 GB card with about 3.5 GB to spare, which a 4-bit 27B (about 16 GB) would not.
+- Qwen3.5-4B's 40/40 and 1.8 s match its first measurement on 29 November (SDK 0.24).
+- Two passes per model: orders of magnitude, not a benchmark.
+
+Setup note: `qvac serve` uses the worker bundle that `qvac bundle sdk` writes to `./qvac/` when it starts from a directory that holds one, not the SDK of the installed CLI. On omen01 that was the SDK 0.24 bundle of section 12, so after the CLI upgrade to 0.22 (SDK 0.26) on 9 December the server kept running the 0.24 worker, which rejected the new config of the Parakeet model with "Invalid input". Moving `./qvac/` away fixed it; since then the worker comes from the CLI's own SDK.

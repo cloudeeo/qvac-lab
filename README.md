@@ -61,6 +61,8 @@ RPC was slower than running locally, even with omen01 calling its own RPC server
 
 **A ternary 27B model fits on a 12 GB card, but a 4B was enough for the job.** Ternary Bonsai 2.5 27B (`Q2_0`, 7.7 GB) as the writer of HealthFile's answers, on 40 questions about a fictional family's records: 40/40 right, 6.3 s per answer, 8.6 GB of VRAM at peak, about 28 tok/s. Qwen3.5-4B Q4_K_M on the same questions, same day: 40/40 right, 1.8 s. Details in section 13 of `MEASUREMENTS.md`.
 
+**TranscribePsy2 halves the Italian errors of the first generation.** Word error rate on the Italian FLEURS test set (865 sentences) and on 20 sentences in my own voice: Whisper small 7.6 % / 23.7 %, TranscribePsy 250M 4.2 % / 14.2 %, TranscribePsy2 250M 3.3 % / 9.5 %, TranscribePsy2 0.6B 2.2 % / 6.3 %. The 250M v2 has the first generation's size and speed (about 50 ms per sentence on the RTX 3060) and loads in the SDK 0.26 with no change. Details in section 14 of `MEASUREMENTS.md`.
+
 **No safety check before loading.** A 27B model (17.6 GB) loaded on a 32 GB laptop with other apps open and froze the machine. `assessModelFit` exists in the SDK but is not part of the default flow.
 
 ## Scripts

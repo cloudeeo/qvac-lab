@@ -372,3 +372,24 @@ Per-kind times are from the second pass. Advice questions (4 of 40) get a fixed 
 - Two passes per model: orders of magnitude, not a benchmark.
 
 Setup note: `qvac serve` uses the worker bundle that `qvac bundle sdk` writes to `./qvac/` when it starts from a directory that holds one, not the SDK of the installed CLI. On omen01 that was the SDK 0.24 bundle of section 12, so after the CLI upgrade to 0.22 (SDK 0.26) on 9 December the server kept running the 0.24 worker, which rejected the new config of the Parakeet model with "Invalid input". Moving `./qvac/` away fixed it; since then the worker comes from the CLI's own SDK.
+
+## 14. TranscribePsy2 in Italian (10 December 2026)
+
+Tether released TranscribePsy2 on 10 December: [TranscribePsy2-0.6B](https://huggingface.co/qvac/TranscribePsy2-0.6B-ggufs) (fine-tuned from Parakeet-TDT-0.6B-v3, 25 languages) and [TranscribePsy2-250M-EU-sub](https://huggingface.co/qvac/TranscribePsy2-250M-EU-sub-ggufs) (8 languages, same size as the first generation). Compared in Italian with the first generation (TranscribePsy-250M-EU-sub, the Parakeet model `qvac serve` already ran on omen01) and with Whisper small Q8_0 (home-router's speech recognition).
+
+- **Setup.** CLI 0.22 / SDK 0.26, RTX 3060. The Q8_0 GGUFs from Hugging Face (sha256 as in each repo's `SHA256SUMS`) load as an explicit `src` entry with `type: parakeet-transcription`, the same entry as the first generation: no SDK change needed (they are not in the SDK 0.26 registry). Each Parakeet model ran alone in a temporary `qvac serve` on another port; Whisper small ran in the main server. Requests to `/v1/audio/transcriptions`, one at a time, one run per model and set.
+- **Sets.** The Italian test split of [FLEURS](https://huggingface.co/datasets/google/fleurs) (865 read sentences, 3.5 h, not among TranscribePsy2's listed training data), and 20 sentences recorded by me with the Windows recorder (48 kHz stereo, converted to 16 kHz mono): commands for home-router and questions to HealthFile about its fictional demo family, 190 words.
+- **Scoring.** Word error rate against the reference, lower case, punctuation removed, apostrophes split; digits, times, "mg" and "17x23" written out as Italian words on both sides, so "19" and "diciannove" count as the same word. Without the number step every model scores 0.1–0.6 points worse on FLEURS.
+
+| Model | Size | FLEURS it (865) | My voice (20) | Time per sentence, FLEURS (median / p95) |
+| --- | --- | --- | --- | --- |
+| Whisper small Q8_0 | 0.3 GB | 7.58 % | 23.7 % | 242 / 384 ms |
+| TranscribePsy 250M-EU-sub (first generation) | 0.3 GB | 4.21 % | 14.2 % | 47 / 81 ms |
+| **TranscribePsy2 250M-EU-sub** Q8_0 | 0.3 GB | **3.32 %** | **9.5 %** | 49 / 89 ms |
+| **TranscribePsy2 0.6B** Q8_0 | 0.75 GB | **2.18 %** | **6.3 %** | 67 / 603 ms |
+
+- The 250M v2 makes 21 % fewer errors than the first generation on FLEURS and a third fewer on my voice, at the same size and speed. It replaced the first generation in `qvac serve` on omen01 the same day (one line of config: the file path).
+- The 0.6B roughly halves the first generation's errors on both sets. Its slow tail (p95 0.6 s) is probably memory: at load the SDK warned that it needed 2,161 MiB of GPU memory with 1,342 MiB free, next to the 10.5 GB of models already loaded. It needs a less crowded card to be measured fairly.
+- Whisper small is much worse on my voice than on FLEURS ("Pernotano vista l'ottor Ferrante" for "Prenota una visita dal dottor Ferrante"), and looped once on FLEURS ("preferisce tapee preferisce tapee…").
+- Remaining errors of the 0.6B on my voice are medical words ("polesterolo", "emogludvina") and "Hey" written "Ehi" (counted as an error, though it is the Italian spelling).
+- On a single 15 s clip used before (`claudio.wav`, 32 words) Whisper small made 1 error and the Parakeet models 4–8, mostly "Hey Jarvis". One clip is an example, not a measurement; the 20-sentence set above is the one to go by, and it is still small (190 words).

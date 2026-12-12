@@ -393,3 +393,58 @@ Tether released TranscribePsy2 on 10 December: [TranscribePsy2-0.6B](https://hug
 - Whisper small is much worse on my voice than on FLEURS ("Pernotano vista l'ottor Ferrante" for "Prenota una visita dal dottor Ferrante"), and looped once on FLEURS ("preferisce tapee preferisce tapee…").
 - Remaining errors of the 0.6B on my voice are medical words ("polesterolo", "emogludvina") and "Hey" written "Ehi" (counted as an error, though it is the Italian spelling).
 - On a single 15 s clip used before (`claudio.wav`, 32 words) Whisper small made 1 error and the Parakeet models 4–8, mostly "Hey Jarvis". One clip is an example, not a measurement; the 20-sentence set above is the one to go by, and it is still small (190 words).
+
+## 15. Qwen3.5-4B in place of BotPsy as the second router (11–12 December 2026)
+
+Since section 11, home-router routes with Laya first and asks a tool-calling model when Laya is unsure (p < 0.45). In Italian that is most requests, and in daily use the BotPsy step took several seconds, not the 1.2 s of the 40-request benchmark. This section measures why, and replaces BotPsy with Qwen3.5-4B Q4_K_M without thinking, the model already loaded as Jarvis's and HealthFile's LLM.
+
+- **Setup.** CLI 0.22 / SDK 0.26, RTX 3060, `qvac serve` on loopback. BotPsy-0.8B Q8_0 as in section 11 (`tools: true`, `ctx_size` 8192). Qwen3.5-4B Q4_K_M with `tools: true` added to its existing entry (`ctxSize` 16384, `reasoningBudget` 0). Same sampling for both (temperature 0.3, top_p 0.95, top_k 20, presence_penalty 1.5) and the same three tools.
+- **Sets.** The 40 Italian requests of section 11 (`route-cases-it.json`, 10 per intent), sent by `botpsy-route-bench.mjs` with section 11's short system prompt. And the text of the 20 sentences of section 14 (home commands, a weather question, arithmetic, questions about the fictional demo family, small talk), sent with home-router's own request (the system prompt and tool descriptions rewritten on 12 November). The 20 sentences have no labels: they show time, and routes only as examples.
+- One run per configuration unless two are shown.
+
+### Why BotPsy was slow on real requests
+
+BotPsy with thinking, on the 20 sentences: 0.8–11.5 s per request, median 3.4 s. It generated about 150 tokens per second, and 117–1,778 tokens per request (median about 535): the length of the reasoning is the whole cost. The longest was "Apri la porta del garage e chiudi le tapparelle della camera" (1,778 tokens, 11.5 s). home-router's 8 s timeout cut one request ("Quanto fa diciassette per ventitré?") and fell back to Laya.
+
+On the short benchmark requests it was as fast as in November and more accurate:
+
+| Router | Italian 40 | Median | Mean |
+| --- | --- | --- | --- |
+| BotPsy, thinking on (11 Nov, section 11) | 34/40 | 1,217 ms | 1,436 ms |
+| BotPsy, thinking on (11 Dec) | **39/40** | 1,179 ms | 1,457 ms |
+| BotPsy, thinking off (11 Dec) | 22/40 | 486 ms | 552 ms |
+
+- Thinking off is fast (median about 0.6 s on the 20 sentences) but sends the weather, reminders, the timer and the rental contract to chat.
+- A reasoning budget in between does not work: with `reasoning_budget: 256` BotPsy still generated up to 1,249 tokens. `qvac serve` honours 0 (off) and -1 (unlimited) only.
+
+### Qwen3.5-4B without thinking
+
+| Router | Italian 40 | action | search | document | chat | Devices | Median | Max |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen3.5-4B, no thinking, `max_tokens` 160 | **40/40** | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 779 ms | 2,707 ms |
+
+- A tool call is short: 33 tokens median, 64 at most (two-command sentences reached 88–96 tokens). Time by intent: document 0.69 s, search 0.74 s, action 0.99 s on average.
+- Chat is the slow case (2.0 s mean): with no tool to call, Qwen starts answering the question itself until `max_tokens` (without a cap, up to 887 tokens in a CPU run).
+- The fix is in how the request is read. `qvac serve` streams plain text at once but sends a tool call whole at the end, so the first text means "no tool call, chat" and the request can be aborted there. In 80 answers (40 cases on the CPU and on the GPU) Qwen never wrote text before a tool call. Aborting the stream stops generation in `qvac serve`: a short request right after an aborted long one had its first token in 119 ms (86 ms without the aborted one).
+
+The 20 sentences (BotPsy: one run, as above; Qwen3.5-4B: streamed and aborted at the first text, two runs):
+
+| Router | Median | Max | Tool calls | Chat |
+| --- | --- | --- | --- | --- |
+| BotPsy, thinking on | 3.4 s | 11.5 s | 0.8–11.5 s | 1.0–5.9 s |
+| **Qwen3.5-4B, no thinking, streamed** | **0.35 s, 0.34 s** | **2.2 s, 1.9 s** | 0.75–1.2 s (1.6–2.2 s with two commands) | 0.31–0.35 s |
+
+Through home-router's own code (`secondOpinion()` in `server/second.js`, with streaming and abort) on the 40 Italian requests: Qwen3.5-4B 39/40, median 763 ms, max 1,301 ms (one manual question sent to chat instead of documents); BotPsy with thinking 40/40, median 991 ms, max 3,531 ms. Laya's own step (about 0.25 s) comes on top in both cases.
+
+- Routes on the 20 sentences differ from BotPsy's in two places: questions about the family's health went to `search_documents` or chat (BotPsy: chat), and "Prenota una visita dal dottor Ferrante" went to chat (BotPsy: a reminder). Neither router is right by a label here; Jarvis has no health records, which live in HealthFile.
+- Cost: Jarvis's answers, its router and HealthFile now share one model, so their requests queue. A routing decision and the answer that follows were already sequential.
+- home-router switched on 12 December (`SECOND_MODEL=qwen35-4b`, `SECOND_THINK=0`).
+
+Jarvis by voice, same recordings, two runs each (total from the WAV upload to the end of the spoken reply's synthesis):
+
+| Request | BotPsy router (11 Dec) | Qwen3.5-4B router (12 Dec) |
+| --- | --- | --- |
+| "Accendi la luce in cucina e abbassa il riscaldamento a 19 gradi" | 6.1 s, 4.3 s | 2.8 s, 2.7 s |
+| "Quanto fa diciassette per ventitré?" | 9.1 s (timeout, Laya's fallback), 6.8 s | 1.2 s, 1.8 s |
+
+Both 4B models still answered 17 × 23 wrongly, so arithmetic is now computed by home-router itself (0.44 s end to end, numbers spelled out for the voice).

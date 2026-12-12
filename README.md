@@ -63,6 +63,8 @@ RPC was slower than running locally, even with omen01 calling its own RPC server
 
 **TranscribePsy2 halves the Italian errors of the first generation.** Word error rate on the Italian FLEURS test set (865 sentences) and on 20 sentences in my own voice: Whisper small 7.6 % / 23.7 %, TranscribePsy 250M 4.2 % / 14.2 %, TranscribePsy2 250M 3.3 % / 9.5 %, TranscribePsy2 0.6B 2.2 % / 6.3 %. The 250M v2 has the first generation's size and speed (about 50 ms per sentence on the RTX 3060) and loads in the SDK 0.26 with no change. Details in section 14 of `MEASUREMENTS.md`.
 
+**A 4B model without thinking routes as well as a 0.8B model that thinks, and much faster.** As home-router's second router (the model asked when Laya is unsure, most Italian requests), BotPsy-0.8B with thinking took 0.8–11.5 s on 20 spoken-style requests, because its reasoning ran to nearly 1,800 tokens. Qwen3.5-4B without thinking: 40/40 and 39/40 on the 40 Italian routing cases in two runs (BotPsy 39/40 and 40/40), and 0.34–0.35 s median on the 20 requests, by streaming the answer and stopping at the first text (a tool call arrives whole at the end, so text means chat). Details in section 15 of `MEASUREMENTS.md`.
+
 **No safety check before loading.** A 27B model (17.6 GB) loaded on a 32 GB laptop with other apps open and froze the machine. `assessModelFit` exists in the SDK but is not part of the default flow.
 
 ## Scripts

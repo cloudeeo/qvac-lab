@@ -448,3 +448,60 @@ Jarvis by voice, same recordings, two runs each (total from the WAV upload to th
 | "Quanto fa diciassette per ventitré?" | 9.1 s (timeout, Laya's fallback), 6.8 s | 1.2 s, 1.8 s |
 
 Both 4B models still answered 17 × 23 wrongly, so arithmetic is now computed by home-router itself (0.44 s end to end, numbers spelled out for the voice).
+
+## 16. Qwen4-35B-A3B against Qwen3.6-35B-A3B on the CPU (18 December 2026)
+
+[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) (released 3 December) next to the Qwen3.6-35B-A3B already used on omen01. Both are mixture-of-experts models with about 3B active parameters.
+
+- **Setup.** omen01 (i7-10700K, now 48 GB RAM), CLI 0.22 / SDK 0.26 (`@qvac/llm-llamacpp` 0.77). A second, temporary `qvac serve` on loopback, one model at a time, `device: cpu`, `ctxSize` 8192, `reasoningBudget` 0, temperature 0, no vision projector. The everyday services stayed up but were not under load.
+- **Files.** unsloth `UD-Q4_K_M` for both, sha256 checked against Hugging Face. Qwen3.6: 22.1 GB. Qwen4: 35.2 GB in two shards, of which 11.5 GB is one tensor, the per-layer n-gram embedding table. `Q4_K_XL` is 1 GB larger; the same quantization as the Qwen3.6 file makes the comparison fairer.
+- **Memory limit.** 34 GiB for the test process, page cache included.
+
+### It loads, and the n-gram table stays on disk
+
+Qwen4 loaded without any special option. Its GGUF declares the architecture `qwen4exp`, which this SDK knows. The shard that holds only the n-gram table had 4 KB in RAM after loading and 64 MB after 100 requests, out of 11.5 GB. So a 35.2 GB file needs less memory than the 22.1 GB one:
+
+| | Qwen3.6-35B-A3B | Qwen4-35B-A3B |
+| --- | --- | --- |
+| File on disk | 22.1 GB | 35.2 GB |
+| Port open after start, model file not in the page cache (two starts) | 16.7 s, 15.9 s | 14.4 s, 14.6 s |
+| Worker's own memory (anonymous) after loading | 11.7 GiB | **7.2 GiB** |
+| Model file mapped in RAM after loading (reclaimable cache) | 20.8 GiB | 22.2 GiB |
+| Lowest available memory on the machine, long run | 28.1 GiB | 33.0 GiB |
+
+### Speed
+
+| | Qwen3.6-35B-A3B | Qwen4-35B-A3B |
+| --- | --- | --- |
+| First request after a start, one short answer (two starts) | 1.5 s, 1.5 s | 2.8 s, 2.7 s |
+| Generation, 256 tokens (two starts, three runs each) | 10.1, 10.2 tok/s | 7.9, 8.2 tok/s |
+| Voice question, median total, first / second pass | 3.9 s / 3.9 s | 5.3 s / 5.3 s |
+| HealthFile question, first one | 57.8 s | 81.4 s |
+| HealthFile question, median of the other 35 | 39.3 s | 55.5 s |
+| Reading the prompt (median of the HealthFile questions, about 2,450 tokens) | 73 tok/s | 54 tok/s |
+
+Qwen4 generates about 20 % fewer tokens per second, reads the prompt about 26 % slower, and writes longer answers (median 65 tokens against 51 on HealthFile). On a question with documents the wait is mostly prompt reading: 33 s and 45 s before the first token.
+
+### Answers
+
+Two existing sets: 30 voice-assistant questions (arithmetic, facts, dates, live data the model must refuse to invent, units, three languages; two passes) and HealthFile's 40 questions about a fictional family (one pass, same retrieval and prompts for both models; 4 of the 40 are advice questions answered by a fixed rule, not by the model).
+
+| | Qwen3.6-35B-A3B | Qwen4-35B-A3B |
+| --- | --- | --- |
+| Voice, automatic check | 27/30, 27/30 | 29/30, 29/30 |
+| Voice, after reading the answers | 29/30 | 29/30 |
+| HealthFile | 39/40 | 40/40 |
+
+- The automatic check rejected two correct Qwen3.6 answers for their spelling ("trecento novantuno", "one hundred thirty two").
+- Qwen3.6's real mistake: three and a half hours are "225 minutes". In HealthFile it translated a laboratory's name ("Laboratoire Exemple" became "Laboratorio Exemple").
+- Qwen4's mistake: it answered "Quanto fa 15 per 12?" in English. The number was right.
+- Qwen4 adds details nobody asked for, and the check does not see them. One was false: Jupiter's diameter is not "more than double all the other planets put together" (that is its mass).
+- Both models gave word-for-word the same voice answers in the two passes.
+
+One or two questions out of 70 do not separate the models: **on these sets there is no measurable gain in quality, and Qwen4 is slower.** Thinking was off for both; with thinking, long contexts or images the result may differ.
+
+### Limits
+
+- One HealthFile pass per model, and always Qwen3.6 first.
+- In the long runs both processes touched the 34 GiB limit, so the kernel dropped some page cache. The model files stayed in RAM and generation speed did not drop, but a higher limit would be cleaner.
+- Filling the page cache pushed about 2.7 GB of other processes' idle memory to swap, although more than 28 GiB stayed available throughout.
